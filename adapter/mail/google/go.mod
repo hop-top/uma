@@ -3,8 +3,8 @@ module hop.top/uma/adapter/mail/google
 go 1.26.1
 
 require (
-	hop.top/uma v0.1.0-alpha.0
-	hop.top/uma/adapter/mail v0.1.0-alpha.0
+	hop.top/uma v0.1.0-alpha.2
+	hop.top/uma/adapter/mail v0.1.0-alpha.1
 	hop.top/uma/testing/xrrtest v0.1.0-alpha.0
 )
 
