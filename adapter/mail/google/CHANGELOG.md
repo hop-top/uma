@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.1.0-alpha.2](https://github.com/hop-top/uma/compare/adapter/mail/google/v0.1.0-alpha.1...adapter/mail/google/v0.1.0-alpha.2) (2026-11-28)
+
+
+### Bug Fixes
+
+* **mail/google:** require the uma and adapter/mail versions the code uses ([#26](https://github.com/hop-top/uma/issues/26)) ([f770073](https://github.com/hop-top/uma/commit/f770073e293777ee0942b7064cfd9024aeb01254))
+
 ## [0.1.0-alpha.1](https://github.com/hop-top/uma/compare/adapter/mail/google/v0.1.0-alpha.0...adapter/mail/google/v0.1.0-alpha.1) (2026-11-28)
 
 
