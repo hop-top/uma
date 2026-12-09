@@ -13,10 +13,9 @@ import (
 )
 
 // The lines the fake server speaks are transcribed from Ergo 2.19.1 output
-// (the probes of wsm's docs/plans/2026-09-10-irc-workspace-chat-design:
-// sasl-caps-oper, privmsg-tags, names-multi-prefix, chathistory-paging), so
-// the parsers meet the bytes a live server sends and not a convenient
-// approximation.
+// (probes of SASL and capability negotiation, message tags, NAMES and
+// CHATHISTORY paging recorded against it), so the parsers meet the bytes a
+// live server sends and not a convenient approximation.
 const (
 	// capLSFirst is the first of the two CAP LS 302 lines; the '*' parameter
 	// marks it continued, the shape Ergo uses when the advertisement does not

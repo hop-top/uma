@@ -271,7 +271,7 @@ func TestPlaintextCredentialNeverLeavesTheSASLExchange(t *testing.T) {
 	}
 }
 
-// TestReconnectRejoinsEveryChannel pins what wsm lacks: a server forgets a
+// TestReconnectRejoinsEveryChannel pins what desk lacks: a server forgets a
 // client's channels with its connection, so every connection joins them all.
 func TestReconnectRejoinsEveryChannel(t *testing.T) {
 	r := newRig(t)

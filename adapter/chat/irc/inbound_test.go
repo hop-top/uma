@@ -15,7 +15,7 @@ import (
 func offline(t *testing.T, mod ...func(*Config)) *Instance {
 	t.Helper()
 	cfg := validConfig()
-	cfg.Nick, cfg.Account, cfg.Channels = "wsm-bot", "wsm-bot", []string{"#tags", "#relay", "#hist"}
+	cfg.Nick, cfg.Account, cfg.Channels = "desk-bot", "desk-bot", []string{"#tags", "#relay", "#hist"}
 	for _, m := range mod {
 		m(&cfg)
 	}
@@ -102,7 +102,7 @@ func TestNormalizeAttribution(t *testing.T) {
 			if got := claims(t, env)["nick"]; got != tc.wantNick {
 				t.Errorf("payload nick = %v, want the sender's claim %q", got, tc.wantNick)
 			}
-			if env.Destination != "wsm-bot" || env.Audience.Visibility != model.Public {
+			if env.Destination != "desk-bot" || env.Audience.Visibility != model.Public {
 				t.Errorf("destination %q audience %+v", env.Destination, env.Audience)
 			}
 		})
@@ -168,19 +168,19 @@ func TestNormalizeSkips(t *testing.T) {
 			"HistServ synthetic join",
 			"@msgid=_jjvbe5xaqwzx7bz4jrh94ydmww;time=2026-09-11T10:22:15.367Z :HistServ!HistServ@localhost PRIVMSG #hist :alice [account: alice] joined the channel",
 		},
-		{"our own echoed message, by account", "@time=2026-09-11T10:22:10.885Z;account=wsm-bot;msgid=abcd :wsm-bot!~u@h.irc PRIVMSG #tags :i am the bot"},
-		{"our own account under another nick", "@account=WSM-Bot;msgid=abcd :other!~u@h.irc PRIVMSG #tags :a second client of ours"},
+		{"our own echoed message, by account", "@time=2026-09-11T10:22:10.885Z;account=desk-bot;msgid=abcd :desk-bot!~u@h.irc PRIVMSG #tags :i am the bot"},
+		{"our own account under another nick", "@account=DESK-Bot;msgid=abcd :other!~u@h.irc PRIVMSG #tags :a second client of ours"},
 		// Without account-tag there is no account to compare: the nick is the
 		// only thing standing between the receiver and an echo loop.
-		{"our own message, by nick alone", "@msgid=abcd :WSM-bot!~u@h.irc PRIVMSG #tags :no account tag on this one"},
-		{"our own relayed message", "@draft/relaymsg=wsm-bot;msgid=abcd :x/y!~u@h.irc PRIVMSG #relay :we relay this"},
+		{"our own message, by nick alone", "@msgid=abcd :DESK-bot!~u@h.irc PRIVMSG #tags :no account tag on this one"},
+		{"our own relayed message", "@draft/relaymsg=desk-bot;msgid=abcd :x/y!~u@h.irc PRIVMSG #relay :we relay this"},
 		{"a command that is not a message", ":alice!~u@h.irc JOIN #tags"},
 		{"a malformed message with no body", "@msgid=abcd :alice!~u@h.irc PRIVMSG #tags"},
 		{"an empty body", "@msgid=abcd :alice!~u@h.irc PRIVMSG #tags :   "},
-		{"a notice of the server", "@msgid=abcd :ergo.test NOTICE wsm-bot :*** Looking up your hostname"},
+		{"a notice of the server", "@msgid=abcd :ergo.test NOTICE desk-bot :*** Looking up your hostname"},
 		{"a message to the ops of a channel", "@msgid=abcd :alice!~u@h.irc PRIVMSG @#tags :ops only"},
-		{"a CTCP request", "@msgid=abcd :alice!~u@h.irc PRIVMSG wsm-bot :\x01VERSION\x01"},
-		{"a CTCP reply", "@msgid=abcd :alice!~u@h.irc NOTICE wsm-bot :\x01VERSION irssi\x01"},
+		{"a CTCP request", "@msgid=abcd :alice!~u@h.irc PRIVMSG desk-bot :\x01VERSION\x01"},
+		{"a CTCP reply", "@msgid=abcd :alice!~u@h.irc NOTICE desk-bot :\x01VERSION irssi\x01"},
 		// The adapter keys every message on the server's msgid (a message
 		// without one has no identity), so one is dropped, never made up.
 		{"no msgid", "@time=2026-09-11T10:22:10.885Z;account=alice :alice!~u@h.irc PRIVMSG #tags :hi"},
@@ -191,7 +191,7 @@ func TestNormalizeSkips(t *testing.T) {
 	x := offline(t)
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if ln, ok := x.normalize(mustParse(t, tc.line), network{nick: "wsm-bot"}); ok {
+			if ln, ok := x.normalize(mustParse(t, tc.line), network{nick: "desk-bot"}); ok {
 				t.Errorf("message was reported as %+v, want it skipped", ln.env)
 			}
 		})
@@ -320,7 +320,7 @@ func TestNormalizeChannelAndQueryReferences(t *testing.T) {
 	}
 	// A private message is a room of its own, named by the other party, and
 	// its sender is the route: the same identity as in a channel.
-	q, ok := x.normalize(mustParse(t, "@msgid=m2;account=alice :Alice!~u@h.irc PRIVMSG wsm-bot :in private"), network{nick: "wsm-bot"})
+	q, ok := x.normalize(mustParse(t, "@msgid=m2;account=alice :Alice!~u@h.irc PRIVMSG desk-bot :in private"), network{nick: "desk-bot"})
 	if !ok {
 		t.Fatal("private message skipped")
 	}
@@ -362,13 +362,13 @@ func TestNormalizeReplyParent(t *testing.T) {
 func TestNormalizeMentionsOnly(t *testing.T) {
 	x := offline(t, func(c *Config) { c.MentionsOnly = boolPtr(true) })
 	for text, want := range map[string]bool{
-		"wsm-bot: hello":      true,
-		"hey WSM-BOT":         true,
-		"(wsm-bot) look":      true,
-		"wsm-bots are great":  false,
-		"awsm-bot":            false,
-		"nobody here":         false,
-		"@wsm-bot, over here": true,
+		"desk-bot: hello":      true,
+		"hey DESK-BOT":         true,
+		"(desk-bot) look":      true,
+		"desk-bots are great":  false,
+		"adesk-bot":            false,
+		"nobody here":          false,
+		"@desk-bot, over here": true,
 	} {
 		_, ok := x.normalize(mustParse(t, "@msgid=m1;account=alice :alice!~u@h.irc PRIVMSG #tags :"+text), network{})
 		if ok != want {
@@ -376,14 +376,14 @@ func TestNormalizeMentionsOnly(t *testing.T) {
 		}
 	}
 	// Private messages are always reported.
-	if _, ok := x.normalize(mustParse(t, "@msgid=m2;account=alice :alice!~u@h.irc PRIVMSG wsm-bot :no mention"), network{nick: "wsm-bot"}); !ok {
+	if _, ok := x.normalize(mustParse(t, "@msgid=m2;account=alice :alice!~u@h.irc PRIVMSG desk-bot :no mention"), network{nick: "desk-bot"}); !ok {
 		t.Error("a private message was dropped under mentions_only")
 	}
 }
 
 func TestNormalizeMentionsOnlyUsesTheRegisteredNick(t *testing.T) {
 	x := offline(t, func(c *Config) { c.MentionsOnly = boolPtr(true) })
-	if _, ok := x.normalize(mustParse(t, "@msgid=m1;account=alice :alice!~u@h.irc PRIVMSG #tags :wsm-bot_ ping"), network{nick: "wsm-bot_"}); !ok {
+	if _, ok := x.normalize(mustParse(t, "@msgid=m1;account=alice :alice!~u@h.irc PRIVMSG #tags :desk-bot_ ping"), network{nick: "desk-bot_"}); !ok {
 		t.Error("a mention of the nick the server registered (after a collision) was dropped")
 	}
 }
@@ -401,8 +401,8 @@ func TestNormalizeUsesTheServersChanTypes(t *testing.T) {
 
 func TestSelfNickAfterCollision(t *testing.T) {
 	x := offline(t)
-	// The server registered the client as "wsm-bot_" after a collision.
-	if _, ok := x.normalize(mustParse(t, "@msgid=m1 :wsm-bot_!~u@h.irc PRIVMSG #tags :echo"), network{nick: "wsm-bot_"}); ok {
+	// The server registered the client as "desk-bot_" after a collision.
+	if _, ok := x.normalize(mustParse(t, "@msgid=m1 :desk-bot_!~u@h.irc PRIVMSG #tags :echo"), network{nick: "desk-bot_"}); ok {
 		t.Error("an echo from the registered nick was reported")
 	}
 }
