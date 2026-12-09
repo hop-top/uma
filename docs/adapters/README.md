@@ -40,6 +40,7 @@ page says when.
 | [`telegram.messages`](telegram.messages.md) | yes | yes | yes | yes |  | yes | yes | yes |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | yes |  |
 | [`microsoft.teams`](microsoft.teams.md) |  | yes | yes | yes |  | yes | yes | yes |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  | yes |  |  |
 | [`discord.chat`](discord.chat.md) | yes | yes | yes | yes |  | yes | yes | yes |  | yes | yes |  | yes |  |  |  |  | yes | yes |  |  |  |  |  | yes | yes | yes | yes |
+| [`irc.chat`](irc.chat.md) | yes |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |  |
 | [`linear.issues`](linear.issues.md) |  | yes | yes |  |  | yes | yes |  |  |  |  |  |  |  |  |  |  | yes | yes |  |  |  |  |  |  |  |  |  |
 
 One builtin capability is declared by no adapter yet: `probe_permissions`.
@@ -134,6 +135,7 @@ An ID the sender chooses (an RFC 5322 `Message-ID`) has neither meaning.
 | `telegram.messages` | `telegram.messages.user` | `message.received`, `message.updated`, `interaction.received` | person, bot | provider | none | reports and answers |
 | `microsoft.teams` | `microsoft.teams.user` | `message.received`, `message.updated`, `interaction.received` | person, bot | provider | none | reports |
 | `discord.chat` | `discord.chat.user` | `message.received`, `message.updated`, `interaction.received` | person, bot | provider | none | reports and answers |
+| `irc.chat` | `irc.chat.account`, `irc.chat.nick` | `message.received` | person, bot | provider | none | none |
 | `linear.issues` | `linear.issues` | `message.received`, `message.updated`, `work_item.updated`, `delivery.updated` | person, bot | provider | none | none |
 
 `smtp.mail` and `imap.mail` declare no events; messages they receive still
@@ -154,6 +156,7 @@ thread membership, forwards and quotes of no message do not.
 | `smtp.mail`, `imap.mail`, `google.mail`, `microsoft.mail`, `http.mail` | yes | first valid `In-Reply-To` msg-id |
 | `slack.chat` | thread replies | the thread root |
 | `discord.chat` | replies | the referenced message |
+| `irc.chat` | replies (`+draft/reply` tag) | the replied-to message of the same channel or query |
 | `microsoft.teams` | yes | `replyToId` |
 | `telegram.messages` | yes | `reply_to_message`, except a topic's root |
 | `meta.whatsapp` | yes | `context.id` |
@@ -189,6 +192,7 @@ a credential: the host's `ports.Credentials` does, per call and per purpose.
 | `telegram.messages` | none declared | `telegram.messages.api` (the bot token), `telegram.messages.webhook` (the webhook secret token) |
 | `microsoft.teams` | none declared | `microsoft.teams.connector` (the Bot Connector access token, an OAuth2 token the host mints with the bot's client credentials and refreshes) |
 | `discord.chat` | `VIEW_CHANNEL`, `SEND_MESSAGES`, `SEND_MESSAGES_IN_THREADS`, `READ_MESSAGE_HISTORY`, `ADD_REACTIONS`, `MANAGE_THREADS`; the privileged `MESSAGE_CONTENT` intent only with `mentions_only` off | `discord.chat.api` (the bot token), `discord.chat.interactions` (the application's public key, hex) |
+| `irc.chat` | none declared | `irc.chat.sasl` (a password for `plain`, a client certificate for `external`), `irc.chat.server_password` (optional secret) |
 | `linear.issues` | `read`, `comments:create`, `write` | `linear.issues.api`, `linear.issues.webhook` |
 
 ## How the adapters are tested
@@ -222,6 +226,7 @@ Recorded cassettes (committed exchanges with a real test account, replayed by
 | `telegram.messages` | yes, as webhook and as long polling, per room, per thread and per contact | not recorded yet | [Telegram](../recording/telegram.md) |
 | `microsoft.teams` | yes, over a stand-in Bot Framework, per room, per thread and per contact | recorded in a personal chat: send, edit, reactions, typing, deletion; inbound activities not recordable | [Teams](../recording/teams.md) |
 | `discord.chat` | yes, over a stand-in gateway and REST API, as gateway receiver and as Interactions Endpoint URL, per room, per thread and per contact | recorded over REST: send, find, edit, reactions, typing, thread members, deletion, thread archive and unarchive; the gateway not recorded | [Discord](../recording/discord.md) |
+| `irc.chat` | yes, over a scripted IRC server on loopback, per room and per contact | not recorded yet | none |
 | `linear.issues` | yes, over a stand-in GraphQL endpoint and stand-in webhook deliveries | recorded: comment send, edit, delete, refusals, issue refetch; webhooks not recorded | [Linear](../recording/linear.md) |
 
 The recorded tests of an adapter without cassettes, and recorded subtests
@@ -255,6 +260,7 @@ group is its own module, so importing uma never pulls a provider SDK.
 | `telegram.messages` | `hop.top/uma/adapter/chat/telegram` | `hop.top/uma/adapter/chat/telegram` |
 | `microsoft.teams` | `hop.top/uma/adapter/chat/teams` | `hop.top/uma/adapter/chat/teams` |
 | `discord.chat` | `hop.top/uma/adapter/chat/discord` | `hop.top/uma/adapter/chat/discord` |
+| `irc.chat` | `hop.top/uma/adapter/chat/irc` | `hop.top/uma/adapter/chat/irc` |
 | `linear.issues` | `hop.top/uma/adapter/ticket/linear` | `hop.top/uma/adapter/ticket/linear` |
 
 Shared packages are not adapters and have no page: `adapter/mail/auth`

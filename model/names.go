@@ -81,6 +81,9 @@ const (
 	// personal, project or group access token, or an OAuth application); issues
 	// are its work items and their notes its messages.
 	TypeGitlabIssues TypeKey = "gitlab.issues"
+	// TypeIrcChat is the IRC network: one channel per (server, account);
+	// channels and private queries are its conversations.
+	TypeIrcChat TypeKey = "irc.chat"
 )
 
 // Reserved maintained type keys: contracts planned but not implemented in
@@ -90,7 +93,6 @@ const (
 	TypeMetaMessenger          TypeKey = "meta.messenger"
 	TypeMetaInstagram          TypeKey = "meta.instagram"
 	TypeLineMessages           TypeKey = "line.messages"
-	TypeIrcChat                TypeKey = "irc.chat"
 	TypeJiraIssues             TypeKey = "jira.issues"
 	TypeLinearIssues           TypeKey = "linear.issues"
 	TypeFreshdeskTickets       TypeKey = "freshdesk.tickets"
@@ -111,6 +113,7 @@ func MaintainedTypeKeys() []TypeKey {
 		TypeGitlabIssues,
 		TypeJiraIssues,
 		TypeLinearIssues,
+		TypeIrcChat,
 	}
 }
 
@@ -120,7 +123,6 @@ func MaintainedTypeKeys() []TypeKey {
 func ReservedTypeKeys() []TypeKey {
 	return []TypeKey{
 		TypeMetaMessenger, TypeMetaInstagram, TypeLineMessages,
-		TypeIrcChat,
 		TypeFreshdeskTickets,
 		TypeIntercomConversations, TypeHelpscoutConversations, TypeJiraTickets,
 	}
