@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"hop.top/uma/adapter"
 	"hop.top/uma/model"
@@ -42,6 +43,7 @@ type Config struct {
 	Work                 *WorkPolicy
 	RequireDurable       bool
 	WebhookBodyLimit     int64
+	SessionIdle          time.Duration
 	AttachmentSizeLimit  int64
 	AttachmentMediaTypes []string
 	Held                 HeldPolicy
@@ -118,6 +120,9 @@ func New(cfg Config) (*Engine, error) {
 	if cfg.WebhookBodyLimit < 0 {
 		return nil, ConfigError("WebhookBodyLimit", "must not be negative")
 	}
+	if cfg.SessionIdle < 0 {
+		return nil, ConfigError("SessionIdle", "must not be negative")
+	}
 	if cfg.AttachmentSizeLimit < 0 {
 		return nil, ConfigError("AttachmentSizeLimit", "must not be negative")
 	}
@@ -146,7 +151,7 @@ func New(cfg Config) (*Engine, error) {
 		return nil, err
 	}
 	commits := &eventCommits{}
-	return &Engine{
+	e := &Engine{
 		store:       signalingStore{Store: cfg.Store, commits: commits},
 		commits:     commits,
 		authorizer:  cfg.Authorizer,
@@ -172,7 +177,10 @@ func New(cfg Config) (*Engine, error) {
 			observer:    cfg.Observer,
 			waiter:      cfg.Waiter,
 		},
-	}, nil
+	}
+	e.sessions = newSessions(e, cmp.Or(cfg.SessionIdle, DefaultSessionIdle))
+	e.stoppers = append(e.stoppers, e.sessions.stop)
+	return e, nil
 }
 
 // mediaTypeList validates and lowercases the accepted attachment media
@@ -225,6 +233,7 @@ type Engine struct {
 	work        WorkPolicy
 	held        HeldPolicy
 	deps        dependencies
+	sessions    *sessions
 
 	webhookBodyLimit int64
 	attachmentLimit  int64

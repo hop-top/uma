@@ -62,6 +62,7 @@ func New(cfg Config) (Engine, error) {
 		Work:                 (*engine.WorkPolicy)(cfg.Work),
 		RequireDurable:       cfg.RequireDurable,
 		WebhookBodyLimit:     cfg.WebhookBodyLimit,
+		SessionIdle:          cfg.SessionIdle,
 		AttachmentSizeLimit:  cfg.AttachmentSizeLimit,
 		AttachmentMediaTypes: cfg.AttachmentMediaTypes,
 		Held:                 engine.HeldPolicy(cfg.Held),

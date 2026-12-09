@@ -116,6 +116,7 @@ func TestConstantsMatchImplementation(t *testing.T) {
 		pub, impl any
 	}{
 		{"DefaultWebhookBodyLimit", uma.DefaultWebhookBodyLimit, engine.DefaultWebhookBodyLimit},
+		{"DefaultSessionIdle", uma.DefaultSessionIdle, engine.DefaultSessionIdle},
 		{"DefaultAttachmentSizeLimit", uma.DefaultAttachmentSizeLimit, engine.DefaultAttachmentSizeLimit},
 		{"DefaultMaxAttempts", uma.DefaultMaxAttempts, engine.DefaultMaxAttempts},
 		{"DefaultBaseDelay", uma.DefaultBaseDelay, engine.DefaultBaseDelay},
