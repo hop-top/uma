@@ -17,16 +17,27 @@ import (
 // The instance receives credentials and protocol state scoped to the
 // channel and is closed by the caller. The engine runs engine.CheckInstance
 // before using it.
+//
+// A factory implementing adapter.SessionFactory is not opened: the instance
+// is an attachment to the channel's session, held by the engine for the
+// process, and its Close only detaches (see Engine.AttachSession).
 func OpenOutbound(ctx context.Context, e *engine.Engine, ch model.Channel) (adapter.Instance, adapter.Descriptor, *scopedCredentials, error) {
 	factory, desc, ok := e.Adapter(ch.Type)
 	if !ok {
 		return nil, adapter.Descriptor{}, nil, &model.Error{Code: model.Unsupported, SafeMessage: "channel adapter not registered", Retry: model.NoRetry}
 	}
 	creds := &scopedCredentials{host: e.Credentials(), channel: ch.Ref, reference: ch.CredentialRef}
-	inst, err := factory.Open(ctx, ch.Clone(), adapter.Dependencies{
+	deps := adapter.Dependencies{
 		Credentials: creds, HTTP: e.HTTP(), Clock: e.Clock(), Observer: e.Observer(),
 		Protocol: newProtocolState(e, ch.Ref),
-	})
+	}
+	var inst adapter.Instance
+	var err error
+	if sf, ok := factory.(adapter.SessionFactory); ok {
+		inst, err = e.AttachSession(ctx, sf, ch, deps)
+	} else {
+		inst, err = factory.Open(ctx, ch.Clone(), deps)
+	}
 	if err != nil {
 		return nil, adapter.Descriptor{}, nil, err
 	}
