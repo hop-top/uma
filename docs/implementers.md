@@ -108,8 +108,9 @@ class.
 
 An adapter declaring `receive` implements `adapter.Receiver`: `Run` reads the
 provider under the context until it fails or is stopped. `Runtime.Receive`
-supervises it: each connection is a fresh instance, and the supervisor, not
-the adapter, owns the reconnect policy.
+supervises it: each connection is a fresh instance (an attachment to the
+channel's session, for an adapter that [holds one](#sharing-a-connection-between-receive-and-effects)),
+and the supervisor, not the adapter, owns the reconnect policy.
 
 | `Run` returns | The supervisor |
 |---------------|----------------|
@@ -235,6 +236,86 @@ Add the interface only where "connected" means something a host can act on.
 The receivers of `discord.chat` (gateway ready or resumed), `slack.chat`
 (Socket Mode hello), `telegram.messages` (a long poll answered) and
 `imap.mail` (a session authenticated) report it.
+
+## Sharing a connection between receive and effects
+
+By default the engine opens a fresh instance (`Factory.Open`) for every use of
+a channel: each send, reconcile, history read and refetch, and each receiver
+connection, and closes it afterwards. That suits a provider whose effects
+travel over a separate transport (REST, SMTP). A provider whose effects are
+only possible on the live connection that also receives, such as a registered
+chat client, needs one connection that the receiver and the effects share. An
+adapter holds it by implementing `adapter.SessionFactory` on its `Factory`,
+found by type assertion:
+
+```go
+type SessionFactory interface {
+	OpenSession(ctx context.Context, ch model.Channel) (Session, error)
+}
+
+type Session interface {
+	Attach(ctx context.Context, ch model.Channel, deps Dependencies, release func()) (Instance, error)
+	Done() <-chan struct{}
+	Close(ctx context.Context) error
+}
+```
+
+`Open` stays required: a host composing factories outside the engine uses it,
+and it may return an instance with a private connection.
+
+- **Scope.** The engine holds one session per channel and channel revision in
+  each process, created by the first use: a receiver connection or any effect,
+  whether or not a receiver runs. `OpenSession` does no I/O and does not
+  block. A new channel revision replaces the session; the replaced one closes
+  when its last attachment ends.
+- **Attach and detach.** Every use attaches: `Attach` returns the adapter's own
+  `Instance`, with the interfaces the use needs (`Receiver`, `Sender`,
+  `Reconciler`, ...), over the session's connection. Its `Close` detaches:
+  it calls `release` exactly once, however often `Close` is called, and leaves
+  the connection up. `deps` belong to the attachment and are not kept past its
+  `Close`. A failed `Attach` need not call `release`; the engine does.
+- **Dialing.** The session may dial in `Attach`, `Capabilities` or the first
+  call that needs the connection, bounded by the call's context, and redials
+  when the connection is down. It resolves credentials through `deps` at each
+  dial and never stores them, so a refused credential is the failing call's
+  `Unauthorized`, and a rotated value takes effect at the next dial. Rotating
+  the channel's credential reference replaces the session at once.
+- **Closing.** The engine closes a session once no attachment is live: after
+  `Config.SessionIdle` (default 2 minutes) without one, when its revision was
+  replaced, when `Done` is closed, and when the engine closes (idle sessions
+  at once, the others as their last attachment ends). After `Engine.Close`
+  starts, no session is opened or attached. `Done` is for a connection dead
+  for good, such as a refused credential or a ban; a connection that is merely
+  down is redialled, not dead.
+- **Receive.** The supervisor, the lease and the reconnect policy are the ones
+  above: `Run` returns a retryable error when the connection is lost and the
+  supervisor attaches again. The lease gates receiving only: a send needs no
+  lease and opens the session itself when no receiver does.
+- **Failures of an effect.** A send that finds the connection down and cannot
+  redial it returns a retryable `model.Unavailable`: nothing was written, and
+  the operation is retried. A connection lost after the line was written is an
+  unknown outcome (`model.OutcomeUnknown`, or an untyped error): the operation
+  is reconciled, over the same session once it is redialled, and never resent
+  blindly. This is how the outcomes read for any adapter; sessions add nothing
+  to them.
+- **Concurrency and limits.** Attachments are used at the same time (a
+  receiver and several workers), so a session is safe for concurrent use,
+  serialises what the provider requires and matches answers to requests. The
+  engine adds no flood limit: a provider's, if any, is the session's, and a
+  call it makes wait states its wait as `model.RateLimited` with `RetryAfter`.
+- **Several processes.** Sessions are per process. Processes sharing a store
+  each hold their own session for a channel, since any worker may claim a
+  send, so an adapter documents what its provider does with several
+  connections for one account.
+
+`conformance.RunAdapterSuite` runs the session cases when the factory
+implements `adapter.SessionFactory` and the `Provider` implements
+`conformance.SessionProvider` (`Connections`, `Drop`): a receiver and the sends
+share one connection; a send without a receiver opens it and an idle one
+closes; a finished use leaves it up; a dropped connection is redialled for the
+next send; an operation lost on it is reconciled and never resent; a replaced
+revision and a closed engine end it; a second receiver is refused without a
+connection; concurrent sends share it; a refused credential leaves it usable.
 
 ## Receipts, membership and history
 
