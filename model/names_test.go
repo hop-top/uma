@@ -79,6 +79,7 @@ func TestMaintainedTypeKeys(t *testing.T) {
 		"gitlab.issues",
 		"jira.issues",
 		"linear.issues",
+		"irc.chat",
 	}
 	requireKeys(t, MaintainedTypeKeys(), want)
 	for _, k := range MaintainedTypeKeys() {
@@ -92,7 +93,6 @@ func TestMaintainedTypeKeys(t *testing.T) {
 func TestReservedTypeKeys(t *testing.T) {
 	want := []string{
 		"meta.messenger", "meta.instagram", "line.messages",
-		"irc.chat",
 		"freshdesk.tickets", "intercom.conversations",
 		"helpscout.conversations", "jira.tickets",
 	}
