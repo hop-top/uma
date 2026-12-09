@@ -155,9 +155,11 @@ by; a server on `rfc1459` folds `[]\~` too and may name one channel two ways.
 
 ## The connection
 
-`Runtime.Receive` calls `Run`, which dials, registers and reads until it
-fails or is stopped. Reconnecting after a failure is the engine's: each
-connection is a fresh instance.
+`Runtime.Receive` calls `Run`, which reads the channel's connection, dialling
+and registering it when it is down, until it fails or is stopped. The
+connection belongs to the channel's session, not to `Run`; see
+[Sharing the connection](#sharing-the-connection). Reconnecting after a
+failure is the engine's: it runs `Run` again, over the same session.
 
 - **Dial.** TCP to `host:port`, then TLS 1.2 or later with the server name
   `host` and the system's roots. A plaintext connection happens only for a
@@ -180,7 +182,8 @@ connection is a fresh instance.
   ban, invite only, full, a key) reports the link `degraded` with detail
   `irc.chat.join_denied`; the other channels keep working.
 - **A ban.** A server that bans the client (a K-line, `465`, an `ERROR` that
-  says so) ends the receiver with `disabled`, never retried.
+  says so) ends the receiver with `disabled`, never retried, and the session
+  with it.
 - **A lost connection.** The receiver reconnects inside `Run` up to three
   times in a row, after a backoff of one second doubling to thirty, and a
   connection that registered resets the count. Past that `Run` returns
@@ -216,6 +219,63 @@ and keeps its entries; it does not yet replay what the server held while the
 client was away (history is not built), so a message sent while the receiver
 is down is not recovered.
 
+## Sharing the connection
+
+The adapter implements `adapter.SessionFactory`: the engine holds one session
+per channel and channel revision in each process, and every use of the channel
+attaches to it: the receiver's `Run` and, as they are built, sends, history
+reads and reactions. They share one IRC connection, because a server delivers
+a client's own lines, answers its commands and applies its channel joins only
+on the connection that registered.
+
+- **Opening.** Opening the session and attaching to it perform no I/O. The
+  first operation that needs the connection dials it, with the credentials of
+  the instance that needs it, resolved at that dial and not kept; a rotated
+  credential takes effect at the next dial.
+- **Detaching.** Closing an attached instance releases it and leaves the
+  connection up, as does the end of `Run`. The engine closes the session
+  (a `QUIT`, then the socket) after it has been idle, when the channel's
+  revision changes, and when the engine closes.
+- **Redialling.** A connection that ends is not the end of the session: the
+  next operation dials again and joins every configured channel again, and
+  `Run` returns a retryable error at once, as before. Concurrent users of a
+  down connection share one dial. A line written on a connection that ended
+  is a retryable `unavailable` when it was not written, and an
+  `outcome_unknown` when it was written and no answer came: the second is
+  reconciled, never resent.
+- **Dead for good.** The session reports itself dead, and the engine opens a
+  new one at the next use, when the server refused SASL (`unauthorized`),
+  banned the client (`disabled`) or does not grant `message-tags`
+  (`disabled`). Until then every operation returns that error without
+  dialling. A credential the host refuses, a refused connection and a lost
+  connection do not kill the session.
+- **Inbound lines.** Receiving is a subscription to the connection's lines
+  that survives redials, and so are the other users' (replies to a labeled
+  command, history batches). A line that arrives while nobody subscribes is
+  not kept: what a receiver missed while it was not attached is for history to
+  recover (not built).
+
+### Several processes
+
+Sessions are per process. Processes sharing a store each hold their own
+session for a channel, so one account has one connection per process, all
+registered under the same configured nick and account. What the server does
+with that decides whether it works:
+
+- **Ergo with multiclient** (`accounts.multiclient`, on by default) lets
+  several connections log in to one account and share its nick, as bouncer
+  clients do. This is the supported setup for more than one process: every
+  connection receives the channel's messages, each process's receiver records
+  them, and core absorbs the repeats because a message's identity is its
+  `msgid`.
+- **A server without it** refuses the second registration with `433` (nick in
+  use). The connection then registers under the nick with a numeric suffix
+  appended (`desk_0`, `desk_1`, ...) so that it comes up; it receives the
+  channels' messages like the others but a private message addressed to the
+  configured nick reaches only the connection that holds it. Where the server
+  also ties the nick to the account, or kicks the older session, run one
+  process per account.
+
 ## Errors
 
 | Provider answer | Code |
@@ -245,12 +305,20 @@ two lines, ACK per capability, the `005` tokens), checks the SASL `PLAIN`
 payload against the account and the credential the host resolves, and sends the
 suite's events as tagged `PRIVMSG` lines when the client joins. An event counts
 acknowledged when the receiver handled its message without a refusal. The
-descriptor declares `receive` alone, so the suite's outbound cases do not run.
+descriptor declares `receive` alone, so the suite's outbound cases do not run;
+the session cases run when they need nothing outbound (a second receiver is
+refused without a connection) and the rest skip until a capability is
+declared. The scripted server counts and severs its connections for them.
 The suite's private-audience case is not expressible: IRC has no private
 channel message.
 
-Package tests port the cases of the code this adapter comes from, over the same
-server: capability negotiation and SASL (a wrong password, no `sasl`, a server
+Package tests cover the session over the same server: no I/O until the first
+operation, one connection for a receiver and an outbound instance, the
+credentials of whoever dials, a detach that leaves the connection, a redial
+that joins every channel again, one dial for concurrent users, the final
+conditions that close `Done`, the nick fallback, labeled sends and batches,
+and subscriptions across a redial. They also port the cases of the code this
+adapter comes from, over the same server: capability negotiation and SASL (a wrong password, no `sasl`, a server
 without `message-tags`, a ban at registration and after it), a reconnect that
 joins every channel again, retry budget and backoff curve, a cancel that sends
 `QUIT` and returns even when the server never hangs up, TLS (the certificate

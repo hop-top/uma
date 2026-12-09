@@ -70,6 +70,10 @@ type fakeServer struct {
 	password string
 	// tlsConfig, when set, makes the listener TLS.
 	tlsConfig *tls.Config
+	// taken lists the nicks the server answers 433 to.
+	taken map[string]bool
+	// live is every open server-side connection.
+	live map[net.Conn]struct{}
 	// onLine reacts to a client line beyond the scripted replies.
 	onLine func(s *fakeServer, write func(string), msg ircmsg.Message)
 }
@@ -81,7 +85,7 @@ func newFakeServer(t *testing.T) *fakeServer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &fakeServer{t: t, ln: ln, tags: true}
+	s := &fakeServer{t: t, ln: ln, tags: true, live: map[net.Conn]struct{}{}}
 	t.Cleanup(s.close)
 	go s.accept()
 	return s
@@ -109,6 +113,7 @@ func (s *fakeServer) accept() {
 		s.mu.Lock()
 		s.conns++
 		s.current = c
+		s.live[c] = struct{}{}
 		s.peerCerts = 0
 		s.mu.Unlock()
 		go s.serve(c)
@@ -130,6 +135,26 @@ func (s *fakeServer) drop() {
 	if c != nil {
 		_ = c.Close()
 	}
+}
+
+// dropAll closes every open server-side connection.
+func (s *fakeServer) dropAll() {
+	s.mu.Lock()
+	var all []net.Conn
+	for c := range s.live {
+		all = append(all, c)
+	}
+	s.mu.Unlock()
+	for _, c := range all {
+		_ = c.Close()
+	}
+}
+
+// open is how many client connections are open now.
+func (s *fakeServer) open() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return len(s.live)
 }
 
 // push writes a line to the live connection.
@@ -187,7 +212,12 @@ func (s *fakeServer) joined(chans ...string) bool {
 }
 
 func (s *fakeServer) serve(conn net.Conn) {
-	defer func() { _ = conn.Close() }()
+	defer func() {
+		_ = conn.Close()
+		s.mu.Lock()
+		delete(s.live, conn)
+		s.mu.Unlock()
+	}()
 	reader := bufio.NewReader(conn)
 	write := func(line string) { _, _ = conn.Write([]byte(line + "\r\n")) }
 	var authenticating string
@@ -219,7 +249,16 @@ func (s *fakeServer) handle(conn net.Conn, write func(string), msg ircmsg.Messag
 	case "PASS":
 		s.set(func(s *fakeServer) { s.password = lastParam(msg) })
 	case "NICK":
-		s.set(func(s *fakeServer) { s.nick = lastParam(msg) })
+		want := lastParam(msg)
+		s.mu.Lock()
+		taken := s.taken[want]
+		if !taken {
+			s.nick = want
+		}
+		s.mu.Unlock()
+		if taken {
+			write(":ergo.test 433 * " + want + " :Nickname is already in use")
+		}
 	case "CAP":
 		s.handleCap(conn, write, msg)
 	case "AUTHENTICATE":

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/ergochat/irc-go/ircevent"
@@ -38,16 +39,21 @@ var joinRefusals = []string{"403", "405", "471", "473", "474", "475", "476", "47
 // by ban: K-line, G-line, D-line or a plain ban.
 var banned = regexp.MustCompile(`(?i)\b(banned|[kgd][- :]?lined?|akill)\b`)
 
-// session is one registered connection: the server it reached, what it
-// granted, and how it ends.
-type session struct {
-	x    *Instance
-	conn *ircevent.Connection
-	sock *socket
-	caps capSet
+// wire is one registered connection: the server it reached, what it granted,
+// and how it ends. A Session holds at most one live wire and dials another
+// when it ends.
+type wire struct {
+	sess   *Session
+	timing timing
+	conn   *ircevent.Connection
+	sock   *socket
+	caps   capSet
 	// done is closed when the connection ends, whoever ended it.
 	done chan struct{}
 	once sync.Once
+	// joinDenied is set once the server refused the join of a configured
+	// channel on this connection.
+	joinDenied atomic.Bool
 
 	mu sync.Mutex
 	// serverError is the text of the last ERROR the server sent; refused
@@ -152,16 +158,12 @@ func (x *Instance) tlsConfig(cert *tls.Certificate) *tls.Config {
 	return c
 }
 
-// connect dials, negotiates capabilities, authenticates and registers. Every
-// PRIVMSG and NOTICE of the connection goes to onMessage, which runs on the
-// connection's reader and must not block it for long. The returned error is a
-// *model.Error, or the context's.
-func (x *Instance) connect(ctx context.Context, onMessage func(ircmsg.Message)) (*session, error) {
-	creds, err := x.resolve(ctx)
-	if err != nil {
-		return nil, err
-	}
-	s := &session{x: x, sock: &socket{}, done: make(chan struct{})}
+// connect dials, negotiates capabilities, authenticates and registers, with
+// the credentials the caller resolved for this dial. The subscriptions of
+// sess are registered before the handshake, so no line after registration
+// escapes them. The returned error is a *model.Error, or the context's.
+func (x *Instance) connect(ctx context.Context, sess *Session, creds credentials) (*wire, error) {
+	w := &wire{sess: sess, timing: x.timing, sock: &socket{}, done: make(chan struct{})}
 	addr := x.cfg.address()
 	if x.dialAddr != "" {
 		addr = x.dialAddr
@@ -170,9 +172,10 @@ func (x *Instance) connect(ctx context.Context, onMessage func(ircmsg.Message)) 
 		Server: addr, Nick: x.cfg.Nick, User: x.cfg.Nick, RealName: x.cfg.Nick,
 		RequestCaps: DefaultCaps, Password: creds.serverPassword,
 		Timeout: x.timing.dial, KeepAlive: x.timing.keepAlive,
-		// The adapter reconnects itself, never ircevent: Run owns the
-		// re-JOIN of every channel and the retry budget.
-		ReconnectFreq: time.Second, Log: discardLogger(), DialContext: s.sock.dial,
+		// The adapter reconnects itself, never ircevent: the session
+		// redials on demand and owns the re-JOIN of every channel, and the
+		// receiver owns the retry budget.
+		ReconnectFreq: time.Second, Log: discardLogger(), DialContext: w.sock.dial,
 	}
 	if x.cfg.useTLS() {
 		conn.UseTLS, conn.TLSConfig = true, x.tlsConfig(creds.cert)
@@ -183,22 +186,21 @@ func (x *Instance) connect(ctx context.Context, onMessage func(ircmsg.Message)) 
 	case SASLExternal:
 		conn.UseSASL, conn.SASLMech = true, "EXTERNAL"
 	}
-	s.conn = conn
-	s.watch(onMessage)
+	w.conn = conn
+	w.watch()
+	sess.registerAll(w)
 
-	if err := connectWithContext(ctx, conn, s.sock); err != nil {
-		s.sock.close()
-		return nil, s.classify(ctx, err)
+	if err := connectWithContext(ctx, conn, w.sock); err != nil {
+		w.sock.close()
+		return nil, w.classify(ctx, err)
 	}
-	s.caps = newCapSet(conn.AcknowledgedCaps())
-	return s, nil
+	w.caps = newCapSet(conn.AcknowledgedCaps())
+	return w, nil
 }
 
-// watch registers the callbacks that observe the connection.
-func (s *session) watch(onMessage func(ircmsg.Message)) {
+// watch registers the callbacks that observe the connection's own state.
+func (s *wire) watch() {
 	c := s.conn
-	c.AddCallback("PRIVMSG", onMessage)
-	c.AddCallback("NOTICE", onMessage)
 	c.AddCallback("ERROR", func(m ircmsg.Message) {
 		s.mu.Lock()
 		s.serverError = strings.Join(m.Params, " ")
@@ -217,13 +219,26 @@ func (s *session) watch(onMessage func(ircmsg.Message)) {
 		})
 	}
 	for _, n := range joinRefusals {
-		c.AddCallback(n, func(ircmsg.Message) { s.x.degraded(DegradedJoinDenied) })
+		c.AddCallback(n, func(ircmsg.Message) {
+			s.joinDenied.Store(true)
+			s.sess.fireJoinDenied()
+		})
 	}
 	c.AddDisconnectCallback(func(ircmsg.Message) { s.end() })
 }
 
 // end marks the connection ended.
-func (s *session) end() { s.once.Do(func() { close(s.done) }) }
+func (s *wire) end() { s.once.Do(func() { close(s.done) }) }
+
+// ended reports whether the connection has ended.
+func (s *wire) ended() bool {
+	select {
+	case <-s.done:
+		return true
+	default:
+		return false
+	}
+}
 
 // connectWithContext runs conn.Connect while honouring ctx: ircevent's
 // Connect is synchronous and bounded by its own timeout, so a cancelled
@@ -246,7 +261,7 @@ func connectWithContext(ctx context.Context, conn *ircevent.Connection, sock *so
 // error Run returns or retries after. A server that refused SASL is
 // model.Unauthorized, one that banned the client model.Disabled, both final;
 // anything else is retryable.
-func (s *session) classify(ctx context.Context, err error) error {
+func (s *wire) classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -271,7 +286,7 @@ func (s *session) classify(ctx context.Context, err error) error {
 }
 
 // network is what the connection learned of the server.
-func (s *session) network() network {
+func (s *wire) network() network {
 	is := s.conn.ISupport()
 	n := network{nick: s.conn.CurrentNick(), chantypes: is["CHANTYPES"]}
 	if _, symbols, ok := strings.Cut(is["PREFIX"], ")"); ok {
@@ -282,21 +297,22 @@ func (s *session) network() network {
 
 // join joins every channel, on this connection: a server forgets a client's
 // channels with its connection.
-func (s *session) join(channels []string) {
+func (s *wire) join(channels []string) {
 	for _, ch := range channels {
 		_ = s.conn.Join(ch)
 	}
 }
 
 // close ends the connection: a QUIT, then the socket once the server has had
-// time to hang up, or none.
-func (s *session) close() {
+// time to hang up, or ctx ends, or none.
+func (s *wire) close(ctx context.Context) {
 	s.conn.Quit()
-	t := time.NewTimer(s.x.timing.quit)
+	t := time.NewTimer(s.timing.quit)
 	defer t.Stop()
 	select {
 	case <-s.done:
 	case <-t.C:
+	case <-ctx.Done():
 	}
 	s.sock.close()
 	s.end()

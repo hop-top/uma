@@ -19,7 +19,9 @@ import (
 // divide, against a scripted IRC server on loopback: per room (every peer
 // speaks in one channel) and per contact (every peer is a private query).
 // IRC has no threads, so per thread is not offered, and the descriptor
-// declares receive alone, so the suite's outbound cases do not run.
+// declares receive alone, so the suite's outbound cases do not run. The
+// factory holds a session per channel, so the suite's session cases run too:
+// those that need an outbound capability skip until one is declared.
 func TestAdapterConformance(t *testing.T) {
 	for _, mode := range []string{model.ModePerRoom, model.ModePerContact} {
 		t.Run(mode, func(t *testing.T) {
@@ -63,8 +65,9 @@ type provider struct {
 }
 
 var (
-	_ conformance.FixtureShaper = (*provider)(nil)
-	_ conformance.EventShaper   = (*provider)(nil)
+	_ conformance.SessionProvider = (*provider)(nil)
+	_ conformance.FixtureShaper   = (*provider)(nil)
+	_ conformance.EventShaper     = (*provider)(nil)
 )
 
 // acct returns the account behind ch, starting its server on first use.
@@ -127,6 +130,16 @@ func (p *provider) Deliver(ch model.ChannelRef, ev conformance.InboundEvent) err
 	if !ok {
 		return conformance.ErrNotExpressible
 	}
+	if a.srv.open() > 0 {
+		a.srv.dropAll()
+		deadline := time.Now().Add(5 * time.Second)
+		for a.srv.open() > 0 && time.Now().Before(deadline) {
+			time.Sleep(time.Millisecond)
+		}
+		// Let the client see the connection end before a receiver asks
+		// for it.
+		time.Sleep(50 * time.Millisecond)
+	}
 	target := suiteRoom
 	if p.mode == model.ModePerContact {
 		target = a.name
@@ -152,6 +165,15 @@ func (p *provider) Respond(model.ChannelRef, ...conformance.Response) error {
 }
 
 func (p *provider) Calls(model.ChannelRef) []conformance.ProviderCall { return nil }
+
+// Connections is how many connections the account's server holds open now.
+func (p *provider) Connections(ch model.ChannelRef) int { return p.acct(ch).srv.open() }
+
+// Drop severs every connection of the account, as a network failure does.
+func (p *provider) Drop(ch model.ChannelRef) error {
+	p.acct(ch).srv.dropAll()
+	return nil
+}
 
 func (p *provider) Revoke(model.ChannelRef, model.Capability) error {
 	return conformance.ErrNotExpressible
@@ -198,8 +220,13 @@ func (f *recordingFactory) Open(ctx context.Context, ch model.Channel, deps adap
 	if err != nil {
 		return nil, err
 	}
-	x := inst.(*Instance)
-	a := f.p.acct(ch.Ref)
+	f.record(ch.Ref, inst.(*Instance))
+	return inst, nil
+}
+
+// record makes x tell the provider what it handed to a sink.
+func (f *recordingFactory) record(ch model.ChannelRef, x *Instance) {
+	a := f.p.acct(ch)
 	x.handled = func(msgid string, refusal error) {
 		a.mu.Lock()
 		defer a.mu.Unlock()
@@ -207,5 +234,33 @@ func (f *recordingFactory) Open(ctx context.Context, ch model.Channel, deps adap
 			a.results = append(a.results, conformance.InboundResult{EventID: ev, Acked: refusal == nil})
 		}
 	}
-	return x, nil
+}
+
+func (f *recordingFactory) OpenSession(ctx context.Context, ch model.Channel) (adapter.Session, error) {
+	sf, ok := f.Factory.(adapter.SessionFactory)
+	if !ok {
+		return nil, model.NewError(model.Unsupported, "no sessions")
+	}
+	s, err := sf.OpenSession(ctx, ch)
+	if err != nil {
+		return nil, err
+	}
+	return &recordingSession{Session: s, f: f, ref: ch.Ref}, nil
+}
+
+// recordingSession attaches instances that tell the provider what they
+// handed to a sink.
+type recordingSession struct {
+	adapter.Session
+	f   *recordingFactory
+	ref model.ChannelRef
+}
+
+func (s *recordingSession) Attach(ctx context.Context, ch model.Channel, deps adapter.Dependencies, release func()) (adapter.Instance, error) {
+	inst, err := s.Session.Attach(ctx, ch, deps, release)
+	if err != nil {
+		return nil, err
+	}
+	s.f.record(s.ref, inst.(*Instance))
+	return inst, nil
 }
