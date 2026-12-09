@@ -77,32 +77,40 @@ func (f *Factory) Validate(c model.Extension) []model.ValidationIssue {
 	return issues
 }
 
-// Open returns an instance bound to channel. It performs no I/O.
+// Open returns an instance bound to channel, over a private session: its Run
+// dials its own connection and ends it when Run ends, and its Close closes
+// the session. It performs no I/O. The engine uses OpenSession instead, so
+// that the receiver and the effects of a channel share one connection.
 func (f *Factory) Open(ctx context.Context, channel model.Channel, deps adapter.Dependencies) (adapter.Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if err := channel.Ref.Validate(); err != nil {
+	if err := checkChannel(channel); err != nil {
 		return nil, err
 	}
-	if channel.Type != Type {
-		return nil, model.NewError(model.Validation, "channel type is not "+string(Type))
+	s, err := newSession(channel)
+	if err != nil {
+		return nil, err
 	}
-	cfg, issues := parseConfig(channel.Configuration)
-	if len(issues) > 0 {
-		return nil, model.NewError(model.Validation, "invalid channel configuration")
-	}
+	x := s.instance(deps)
+	x.private = true
+	return x, nil
+}
+
+// instance returns an instance over s that uses deps.
+func (s *Session) instance(deps adapter.Dependencies) *Instance {
 	now := time.Now
 	if deps.Clock != nil {
 		now = deps.Clock.Now
 	}
 	return &Instance{
-		channel: channel.Clone(), cfg: cfg, creds: deps.Credentials, observer: deps.Observer, now: now,
-		timing: defaultTiming, backoff: NewBackoff(),
-	}, nil
+		channel: s.channel.Clone(), cfg: s.cfg, creds: deps.Credentials, observer: deps.Observer, now: now,
+		timing: s.timing, backoff: s.backoff, roots: s.roots, dialAddr: s.dialAddr, sess: s,
+	}
 }
 
-// Instance is one open channel.
+// Instance is one use of a channel over its Session: the receiver, or an
+// outbound operation.
 type Instance struct {
 	channel  model.Channel
 	cfg      Config
@@ -125,9 +133,12 @@ type Instance struct {
 	// handled, when set, is told of each message the receiver handled: its
 	// msgid and the sink's refusal, nil when it was recorded. Tests only.
 	handled func(msgid string, refusal error)
-	// noTags is set once a server refused message-tags: no message of it has
-	// an identity, so receive is unavailable.
-	noTags atomic.Bool
+	// sess is the connection this instance shares with the others of the
+	// channel. private marks an instance from Open, which owns sess;
+	// release is the engine's detach of an attached one.
+	sess    *Session
+	private bool
+	release func()
 
 	mu     sync.Mutex
 	closed bool
@@ -139,9 +150,11 @@ type timing struct {
 	// how often an idle connection is pinged, at least dial; quit is how
 	// long a clean QUIT may take before the socket is closed.
 	dial, keepAlive, quit time.Duration
+	// label bounds the wait for a labeled answer.
+	label time.Duration
 }
 
-var defaultTiming = timing{dial: 30 * time.Second, keepAlive: 2 * time.Minute, quit: 3 * time.Second}
+var defaultTiming = timing{dial: 30 * time.Second, keepAlive: 2 * time.Minute, quit: 3 * time.Second, label: 10 * time.Second}
 
 // ReportReceiver takes the function Run tells the host whether the
 // connection is up through (adapter.ReceiverReporter).
@@ -167,14 +180,14 @@ func (x *Instance) degraded(code string) {
 }
 
 // Capabilities reports every declared capability available but receive on a
-// server that refused message-tags, which this instance learned in Run:
+// server that refused message-tags, which the session learned when it dialled:
 // without it no message carries a msgid and none can be reported, reason
 // model.Disabled.
 func (x *Instance) Capabilities(context.Context) ([]model.CapabilityStatus, error) {
 	var out []model.CapabilityStatus
 	for _, c := range Capabilities() {
 		s := model.CapabilityStatus{Name: c, Available: true}
-		if c == model.CapabilityReceive && x.noTags.Load() {
+		if c == model.CapabilityReceive && x.sess != nil && x.sess.noTags.Load() {
 			s.Available, s.Reason = false, model.Disabled
 		}
 		out = append(out, s)
@@ -182,12 +195,24 @@ func (x *Instance) Capabilities(context.Context) ([]model.CapabilityStatus, erro
 	return out, nil
 }
 
-// Close closes the instance; it is idempotent. A closed instance's Run fails
-// with model.Unavailable.
-func (x *Instance) Close(context.Context) error {
+// Close closes the instance; it is idempotent. An attached instance detaches:
+// it calls its release once and the connection stays up. The instance of Open
+// closes its private session. A closed instance's Run fails with
+// model.Unavailable.
+func (x *Instance) Close(ctx context.Context) error {
 	x.mu.Lock()
+	first := !x.closed
 	x.closed = true
 	x.mu.Unlock()
+	if !first {
+		return nil
+	}
+	if x.release != nil {
+		x.release()
+	}
+	if x.private {
+		return x.sess.Close(ctx)
+	}
 	return nil
 }
 

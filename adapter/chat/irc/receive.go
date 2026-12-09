@@ -124,7 +124,9 @@ func (r *receiver) run(ctx context.Context) error {
 
 // connection runs one connection until it ends. established reports that it
 // registered; a nil error with it means the connection ended in a way worth
-// retrying, an error ends Run.
+// retrying, an error ends Run. The connection is the session's: it is dialled
+// here when it is down, and left up when Run ends (an instance from Open
+// closes its own).
 func (r *receiver) connection(ctx context.Context) (established bool, err error) {
 	cctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -135,7 +137,13 @@ func (r *receiver) connection(ctx context.Context) (established bool, err error)
 		case <-cctx.Done():
 		}
 	}
-	s, err := r.x.connect(ctx, post)
+	// Subscribed before the connection is asked for, so a connection this
+	// receiver dials loses no line after its join.
+	sess := r.x.sess
+	for _, cmd := range []string{"PRIVMSG", "NOTICE"} {
+		defer sess.subscribe(cmd, post)()
+	}
+	w, err := sess.wire(ctx, r.x)
 	if err != nil {
 		if ctx.Err() != nil {
 			return false, ctx.Err()
@@ -148,16 +156,25 @@ func (r *receiver) connection(ctx context.Context) (established bool, err error)
 	defer func() {
 		r.x.link(false)
 		cancel()
-		s.close()
+		if r.x.private {
+			w.close(context.WithoutCancel(ctx))
+		}
 	}()
-	if !s.caps.Has(CapMessageTags) {
-		r.x.noTags.Store(true)
-		return true, final(model.Disabled, "the server does not grant message-tags: no message has a msgid")
+	r.net = w.network()
+	// A refused join is reported as it happens and, for one that happened
+	// before this receiver looked, from the connection's own record.
+	var mu sync.Mutex
+	report := func() {
+		mu.Lock()
+		defer mu.Unlock()
+		if w.joinDenied.Load() {
+			r.x.degraded(DegradedJoinDenied)
+		} else {
+			r.x.degraded("")
+		}
 	}
-	r.x.noTags.Store(false)
-	r.net = s.network()
-	r.x.degraded("")
-	s.join(r.x.cfg.Channels)
+	defer sess.watchJoin(report)()
+	report()
 	r.x.link(true)
 
 	for {
@@ -168,8 +185,8 @@ func (r *receiver) connection(ctx context.Context) (established bool, err error)
 		select {
 		case <-ctx.Done():
 			return true, ctx.Err()
-		case <-s.done:
-			return true, s.classifyEnd(ctx)
+		case <-w.done:
+			return true, w.classifyEnd(ctx)
 		case res := <-r.results:
 			if err := r.finish(ctx, res); err != nil {
 				return true, err
@@ -184,7 +201,7 @@ func (r *receiver) connection(ctx context.Context) (established bool, err error)
 
 // classifyEnd is the error a connection that ended under the receiver ends
 // Run with: none, to retry, unless the server banned the client.
-func (s *session) classifyEnd(ctx context.Context) error {
+func (s *wire) classifyEnd(ctx context.Context) error {
 	if err := s.classify(ctx, nil); model.CodeOf(err).DefaultRetry() != model.RetrySameOperation {
 		return err
 	}
