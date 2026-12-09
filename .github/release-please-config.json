@@ -16,6 +16,7 @@
       "bump-minor-pre-major": true,
       "exclude-paths": [
         "adapter/chat/discord",
+        "adapter/chat/irc",
         "adapter/chat/slack",
         "adapter/chat/teams",
         "adapter/chat/telegram",
@@ -143,6 +144,18 @@
     "adapter/chat/discord": {
       "release-type": "go",
       "component": "adapter/chat/discord",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
+      "include-v-in-tag": true,
+      "initial-version": "0.1.0-alpha.0",
+      "prerelease": true,
+      "prerelease-type": "alpha.0",
+      "versioning": "prerelease",
+      "bump-minor-pre-major": true
+    },
+    "adapter/chat/irc": {
+      "release-type": "go",
+      "component": "adapter/chat/irc",
       "include-component-in-tag": true,
       "tag-separator": "/",
       "include-v-in-tag": true,

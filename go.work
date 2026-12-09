@@ -3,6 +3,7 @@ go 1.27.3
 use (
 	.
 	./adapter/chat/discord
+	./adapter/chat/irc
 	./adapter/chat/slack
 	./adapter/chat/teams
 	./adapter/chat/telegram

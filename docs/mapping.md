@@ -221,6 +221,18 @@ thread is, and what happens to thread messages in a room.
 | Sender | The Discord user (`discord.chat.user`) |
 | Modes | `per_room`, `per_thread`, `per_contact` |
 
+#### `irc.chat`
+
+| | |
+| --- | --- |
+| Conversation | `per_room`: a channel, or a private query (a room named by the other party's nick). `per_contact`: one sender, replies go to the sender. `per_thread` is not offered: IRC has no threads, and a `per_thread` inbox refuses every message |
+| Message | An IRC message with a server-issued `msgid`, `<target>:<msgid>`: the target is the folded channel name, or for a private message the folded nick of the other party. A message without a `msgid` is not reported |
+| Work item | None |
+| Reply parent | The `+draft/reply` tag, the replied-to message in the same target |
+| References | `room` (the folded channel name, or the other party's folded nick for a private message) on every message; no `thread` |
+| Sender | The services account the server vouches for with `account-tag` (`irc.chat.account`, assurance `verified`); the nick (`irc.chat.nick`, assurance `unverified`) for a sender without one. A message a bridge relays is the relaying client's account, sender kind bot; the relayed nick is a claim in the payload |
+| Modes | `per_room`, `per_contact` |
+
 #### `telegram.messages`
 
 | | |
@@ -253,6 +265,7 @@ thread is, and what happens to thread messages in a room.
 | `discord.chat` | Only a message inside a thread channel. One outside any thread has no thread and is refused |
 | `telegram.messages` | Only a message in a forum topic. One outside a topic has no thread and is refused |
 | `microsoft.teams` | Only a channel message (a root post starts a thread). A chat message has no thread and is refused |
+| `irc.chat` | None: IRC has no threads, so every message is refused by a `per_thread` inbox |
 
 ### Agents and web
 
