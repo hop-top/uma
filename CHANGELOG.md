@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.0-alpha.3](https://github.com/hop-top/uma/compare/v0.1.0-alpha.2...v0.1.0-alpha.3) (2026-12-09)
+
+
+### Features
+
+* **adapter:** shared per-channel adapter sessions ([#30](https://github.com/hop-top/uma/issues/30)) ([788f436](https://github.com/hop-top/uma/commit/788f43657529109cd13f7a2219cfd7afb74ad276))
+* **irc:** adapter sessions share one connection between Run and outbound instances ([#32](https://github.com/hop-top/uma/issues/32)) ([3319638](https://github.com/hop-top/uma/commit/3319638e1c5accb9431d78c5e054bf3abff55317))
+* **irc:** irc.chat receiver adapter ([#29](https://github.com/hop-top/uma/issues/29)) ([0d04763](https://github.com/hop-top/uma/commit/0d04763e9e4950099b5bb983623c35ffb765eeb3))
+
 ## [0.1.0-alpha.2](https://github.com/hop-top/uma/compare/v0.1.0-alpha.1...v0.1.0-alpha.2) (2026-11-28)
 
 
