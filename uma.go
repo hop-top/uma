@@ -84,6 +84,11 @@ type Config struct {
 	// being read is answered 413 whatever the adapter writes. Zero takes
 	// DefaultWebhookBodyLimit; negative is a composition error.
 	WebhookBodyLimit int64
+	// SessionIdle is how long a channel's adapter session, one a factory
+	// implementing adapter.SessionFactory holds, is kept with no use of the
+	// channel attached to it. Zero takes DefaultSessionIdle; negative is a
+	// composition error. Factories without sessions ignore it.
+	SessionIdle time.Duration
 	// AttachmentSizeLimit bounds, in bytes, one attachment: Prepare rejects
 	// a larger declared size and Upload stops reading past it. Zero takes
 	// DefaultAttachmentSizeLimit; negative is a composition error.
@@ -127,6 +132,10 @@ type HeldPolicy struct {
 // DefaultWebhookBodyLimit is the webhook body limit when Config leaves
 // WebhookBodyLimit zero: 1 MiB.
 const DefaultWebhookBodyLimit int64 = 1 << 20
+
+// DefaultSessionIdle is the session idle period when Config leaves
+// SessionIdle zero: 2 minutes.
+const DefaultSessionIdle = 2 * time.Minute
 
 // DefaultAttachmentSizeLimit is the attachment size limit when Config
 // leaves AttachmentSizeLimit zero: 25 MiB.

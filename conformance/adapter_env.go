@@ -66,6 +66,8 @@ type envOptions struct {
 	selectors map[string]policy.ConversationSelector
 	// blobs is the host's blob store; nil leaves the engine without one.
 	blobs ports.BlobStore
+	// sessionIdle is the engine's SessionIdle; zero is its default.
+	sessionIdle time.Duration
 }
 
 func newAdapterEnv(t *testing.T, h AdapterHarness) *adapterEnv {
@@ -100,6 +102,7 @@ func newAdapterEnvWith(t *testing.T, h AdapterHarness, opts envOptions) *adapter
 		}),
 		Selectors:   opts.selectors,
 		Blobs:       opts.blobs,
+		SessionIdle: opts.sessionIdle,
 		Adapters:    []adapter.Factory{factory},
 		Extensions:  h.Extensions,
 		Credentials: e.creds,
@@ -309,6 +312,13 @@ func (h *credentialHost) revoke() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.revoked = true
+}
+
+// restore lifts a revocation.
+func (h *credentialHost) restore() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.revoked = false
 }
 
 func (h *credentialHost) requests() []ports.CredentialRequest {

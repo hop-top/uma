@@ -20,6 +20,13 @@ type instance struct {
 	clock   ports.Clock
 	sent    func(model.ExternalRef) []model.ExternalRef
 
+	// onClose runs once when the instance closes, dial before every call
+	// that reaches the provider and lost ends a receiver: a session sets
+	// them to attach the instance to its connection.
+	onClose func()
+	dial    func() error
+	lost    <-chan struct{}
+
 	mu     sync.Mutex
 	closed bool
 	done   chan struct{}
@@ -57,10 +64,14 @@ func (i *instance) capabilities(ctx context.Context) ([]model.CapabilityStatus, 
 // close is idempotent and stops a running Receiver.Run.
 func (i *instance) close() error {
 	i.mu.Lock()
-	defer i.mu.Unlock()
-	if !i.closed {
+	first := !i.closed
+	if first {
 		i.closed = true
 		close(i.done)
+	}
+	i.mu.Unlock()
+	if first && i.onClose != nil {
+		i.onClose()
 	}
 	return nil
 }
@@ -83,6 +94,11 @@ func (i *instance) ready(ctx context.Context, c model.Capability) error {
 // when the instance has a credentials port. The credential itself is not
 // used: the scripted provider only needs to know it was issued.
 func (i *instance) authenticate(ctx context.Context) error {
+	if i.dial != nil {
+		if err := i.dial(); err != nil {
+			return err
+		}
+	}
 	if i.creds == nil {
 		return nil
 	}
@@ -120,6 +136,8 @@ func (i *instance) run(ctx context.Context, sink adapter.Sink) error {
 			return ctx.Err()
 		case <-i.done:
 			return nil
+		case <-i.lost:
+			return model.NewError(model.Unavailable, "fake provider connection dropped")
 		case <-i.script.wake:
 		}
 	}

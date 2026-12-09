@@ -10,7 +10,7 @@ the store interface with its stored schema, and the wire and event formats.
 | Surface | Contents |
 | --- | --- |
 | Core API | `hop.top/uma`: `New`, `Config`, `RetentionPolicy`, `WorkPolicy`, `PurgeReport`, `RetryPolicy`, `Engine`, `Client`, the 14 service interfaces, `Runtime` and its option types. Packages `model`, `policy`, `ports` and `ports/portstest` |
-| Adapter contract | package `adapter`: `Descriptor`, `Factory`, `Instance`, `Sink`, the capability interfaces, `ActionValidator`, `RecipientNormalizer`, `LegacyRecipientReuser`, `ReceiverReporter` and `ReceiverDegradationReporter`; `adapter.ContractMajor` is 3 |
+| Adapter contract | package `adapter`: `Descriptor`, `Factory`, `Instance`, `Sink`, the capability interfaces, `ActionValidator`, `RecipientNormalizer`, `LegacyRecipientReuser`, `ReceiverReporter`, `ReceiverDegradationReporter`, `SessionFactory` and `Session`; `adapter.ContractMajor` is 3 |
 | Store interface | `store.Store` (3 methods), `Reader` (55) and `Tx` (embeds `Reader`, adds 46): 101 methods, plus `Properties` and the unit-of-work rules in the `store` godoc |
 | Conformance suites | `RunStoreSuite`, `RunServiceSuite`, `RunDurableLogicalSuite`, `RunDurableSuite`, `RunAttachmentSuite`, `RunBlobStoreSuite` and `RunAdapterSuite`, with their harness types. Where the godoc is silent, the suites define what a backend or adapter must do |
 | Wire formats | the JSON of the `model` types: snake_case keys, `omitempty` rules, millisecond durations. 169 golden files pin them |
