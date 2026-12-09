@@ -143,6 +143,15 @@ import (
 //     changed in uma; a message uma does not hold is model.NotFound; a
 //     channel that does not declare it is model.Unsupported with no
 //     provider call;
+//   - sessions, when the factory implements adapter.SessionFactory and the
+//     Provider implements SessionProvider: a receiver and the sends of a
+//     channel share one connection, opened by whichever needs it first,
+//     with or without a receiver; a finished use leaves it up and an idle
+//     one closes; a dropped connection is redialled for the next use, an
+//     operation lost on it is reconciled and never resent, a replaced
+//     channel revision or a closed engine ends it, a second receiver is
+//     refused without a connection, concurrent sends share it and a
+//     refused credential leaves it usable;
 //   - send without receive, receive without send, and any missing stream,
 //     send_ephemeral, signal, work_item_act, edit, delete, react, respond or
 //     respond_follow_up capability: the request fails with
@@ -702,6 +711,7 @@ func adapterGroups() []adapterGroup {
 		{"History", slices.Concat(adapterHistoryCases, adapterHistoryMailCases)},
 		{"State", slices.Concat(adapterStateCases, adapterStateInboundCases)},
 		{"RawRead", adapterRawCases},
+		{"Sessions", adapterSessionCases},
 		{"Unsupported", slices.Concat(unsupportedCases, adapterRawUnsupportedCases, interactionUnsupportedCases, respondUnsupportedCases, adapterStartUnsupportedCases, adapterRecipientsUnsupportedCases, adapterWorkItemActUnsupportedCases, mutationUnsupportedCases, adapterStateUnsupportedCases)},
 		{"PolicyBypass", slices.Concat(bypassCases, mutationBypassCases)},
 	}

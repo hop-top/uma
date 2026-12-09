@@ -233,6 +233,12 @@ func (f *Factory) Validate(c model.Extension) []model.ValidationIssue {
 // adapter does per connection attempt; a refused credential fails the call
 // before it reaches the provider. No other dependency is used.
 func (f *Factory) Open(ctx context.Context, channel model.Channel, deps adapter.Dependencies) (adapter.Instance, error) {
+	return f.open(ctx, channel, deps, nil)
+}
+
+// open is Open with hook, when set, adjusting the instance before the
+// variant wraps it.
+func (f *Factory) open(ctx context.Context, channel model.Channel, deps adapter.Dependencies, hook func(*instance)) (adapter.Instance, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -248,6 +254,9 @@ func (f *Factory) Open(ctx context.Context, channel model.Channel, deps adapter.
 	inst := newInstance(channel.Clone(), f.Script(channel.Ref), f.v.caps)
 	inst.creds, inst.clock = deps.Credentials, deps.Clock
 	inst.sent = f.v.sent
+	if hook != nil {
+		hook(inst)
+	}
 	return f.v.open(inst), nil
 }
 
